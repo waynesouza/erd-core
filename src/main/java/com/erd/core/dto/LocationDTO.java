@@ -4,25 +4,27 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 public class LocationDTO {
 
+    // Numbers, as GoJS positions are. Jackson still accepts a numeric string ("120.5"), so a
+    // client that sends the coordinates as text keeps working.
     @JsonProperty
-    private String x;
+    private Double x;
 
     @JsonProperty
-    private String y;
+    private Double y;
 
-    public String getX() {
+    public Double getX() {
         return x;
     }
 
-    public void setX(String x) {
+    public void setX(Double x) {
         this.x = x;
     }
 
-    public String getY() {
+    public Double getY() {
         return y;
     }
 
-    public void setY(String y) {
+    public void setY(Double y) {
         this.y = y;
     }
 }

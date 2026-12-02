@@ -11,6 +11,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -52,11 +53,10 @@ class DiagramServiceTest {
     @Test
     void testGetDiagramByProjectId_returnsTheMappedResponse() {
         // Given
-        Diagram stored = new Diagram("[]", "[]", "project-1");
-        DiagramDataResponseDTO responseDto = new DiagramDataResponseDTO();
+        Diagram stored = new Diagram("project-1");
+        DiagramDataResponseDTO responseDto = new DiagramDataResponseDTO(List.of(), List.of());
         when(diagramRepository.findByProjectId("project-1")).thenReturn(Optional.of(stored));
         when(diagramMapper.toResponseDto(stored)).thenReturn(responseDto);
-        when(diagramMapper.convertToSting(responseDto)).thenReturn("{}");
 
         // When
         DiagramDataResponseDTO result = diagramService.getDiagramByProjectId("project-1");

@@ -160,6 +160,7 @@ class RealTimeChannelIntegrationTest {
         return received;
     }
 
+    // The coordinates go as text, as clients that predate numeric locations sent them.
     private Map<String, Object> diagramWithTable(String tableName) {
         return Map.of(
                 "projectId", project.getId().toString(),
@@ -167,7 +168,7 @@ class RealTimeChannelIntegrationTest {
                         "id", UUID.randomUUID().toString(),
                         "key", tableName,
                         "items", List.of(),
-                        "location", Map.of("x", "10", "y", "20"))),
+                        "location", Map.of("x", "10.5", "y", "20"))),
                 "linkDataArray", List.of());
     }
 
@@ -185,6 +186,8 @@ class RealTimeChannelIntegrationTest {
         assertNotNull(update, "The owner should receive the editor's update");
         assertEquals(project.getId().toString(), update.getProjectId());
         assertEquals("customers", update.getNodeDataArray().getFirst().getKey());
+        assertEquals(10.5, update.getNodeDataArray().getFirst().getLocation().getX());
+        assertEquals(20.0, update.getNodeDataArray().getFirst().getLocation().getY());
     }
 
     @Test
@@ -237,7 +240,7 @@ class RealTimeChannelIntegrationTest {
                         "id", UUID.randomUUID().toString(),
                         "key", tableName,
                         "items", List.of(),
-                        "location", Map.of("x", "10", "y", "20"))));
+                        "location", Map.of("x", 10, "y", 20))));
     }
 
     @Test

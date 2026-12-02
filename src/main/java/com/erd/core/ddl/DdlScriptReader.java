@@ -447,8 +447,8 @@ public final class DdlScriptReader {
         List<NodeDataDTO> nodes = new ArrayList<>();
         for (Table table : tables.values()) {
             LocationDTO location = new LocationDTO();
-            location.setX(String.valueOf(nodes.size() * TABLE_SPACING));
-            location.setY("50");
+            location.setX((double) nodes.size() * TABLE_SPACING);
+            location.setY(50.0);
 
             NodeDataDTO node = new NodeDataDTO();
             node.setId(UUID.randomUUID());

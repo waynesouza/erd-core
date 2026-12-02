@@ -16,12 +16,6 @@ public class DiagramDataResponseDTO implements Serializable {
     private List<LinkDataDTO> linkDataArray;
 
     @JsonProperty
-    private String nodeData;
-
-    @JsonProperty
-    private String linkData;
-
-    @JsonProperty
     private String projectId;
 
     @JsonProperty
@@ -48,22 +42,6 @@ public class DiagramDataResponseDTO implements Serializable {
 
     public void setLinkDataArray(List<LinkDataDTO> linkDataArray) {
         this.linkDataArray = linkDataArray;
-    }
-
-    public String getNodeData() {
-        return nodeData;
-    }
-
-    public void setNodeData(String nodeData) {
-        this.nodeData = nodeData;
-    }
-
-    public String getLinkData() {
-        return linkData;
-    }
-
-    public void setLinkData(String linkData) {
-        this.linkData = linkData;
     }
 
     public String getProjectId() {

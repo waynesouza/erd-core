@@ -6,6 +6,8 @@ import com.erd.core.dto.request.DiagramDataRequestDTO;
 import com.erd.core.dto.response.DiagramDataResponseDTO;
 import com.erd.core.mapper.DiagramMapper;
 import com.erd.core.model.mongo.Diagram;
+import com.erd.core.model.mongo.DiagramLink;
+import com.erd.core.model.mongo.DiagramNode;
 import com.erd.core.repository.mongo.DiagramRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,7 +24,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -61,12 +62,14 @@ class WebSocketServiceTest {
     @Test
     void testSave_updatesAnExistingDiagramAndBroadcastsIt() {
         // Given
-        Diagram existing = new Diagram("old-nodes", "old-links", projectId.toString());
+        Diagram existing = new Diagram(projectId.toString());
+        List<DiagramNode> newNodes = List.of(new DiagramNode());
+        List<DiagramLink> newLinks = List.of(new DiagramLink());
         DiagramDataResponseDTO responseDto = new DiagramDataResponseDTO();
         responseDto.setProjectId(projectId.toString());
         when(diagramRepository.findByProjectId(projectId.toString())).thenReturn(Optional.of(existing));
-        when(diagramMapper.convertToSting(requestDto.getNodeDataArray())).thenReturn("new-nodes");
-        when(diagramMapper.convertToSting(requestDto.getLinkDataArray())).thenReturn("new-links");
+        when(diagramMapper.toNodes(requestDto.getNodeDataArray())).thenReturn(newNodes);
+        when(diagramMapper.toLinks(requestDto.getLinkDataArray())).thenReturn(newLinks);
         when(diagramRepository.save(existing)).thenReturn(existing);
         when(diagramMapper.toResponseDto(existing)).thenReturn(responseDto);
 
@@ -74,15 +77,15 @@ class WebSocketServiceTest {
         webSocketService.save(requestDto);
 
         // Then
-        assertEquals("new-nodes", existing.getNodeData());
-        assertEquals("new-links", existing.getLinkData());
+        assertSame(newNodes, existing.getNodeData());
+        assertSame(newLinks, existing.getLinkData());
         verify(messagingTemplate).convertAndSend("/topic/diagram/" + projectId, responseDto);
     }
 
     @Test
     void testSave_createsANewDiagramWhenNoneExists() {
         // Given
-        Diagram mapped = new Diagram("nodes", "links", projectId.toString());
+        Diagram mapped = new Diagram(projectId.toString());
         DiagramDataResponseDTO responseDto = new DiagramDataResponseDTO();
         when(diagramRepository.findByProjectId(projectId.toString())).thenReturn(Optional.empty());
         when(diagramMapper.toEntity(requestDto)).thenReturn(mapped);
@@ -96,7 +99,8 @@ class WebSocketServiceTest {
         ArgumentCaptor<Object> payloadCaptor = ArgumentCaptor.forClass(Object.class);
         verify(messagingTemplate).convertAndSend(anyString(), payloadCaptor.capture());
         assertSame(responseDto, payloadCaptor.getValue());
-        verify(diagramMapper, never()).convertToSting(any());
+        verify(diagramMapper, never()).toNodes(any());
+        verify(diagramMapper, never()).toLinks(any());
     }
 
     @Test
@@ -115,7 +119,7 @@ class WebSocketServiceTest {
     @Test
     void testSave_swallowsBroadcastFailures() {
         // Given
-        Diagram mapped = new Diagram("nodes", "links", projectId.toString());
+        Diagram mapped = new Diagram(projectId.toString());
         DiagramDataResponseDTO responseDto = new DiagramDataResponseDTO();
         when(diagramRepository.findByProjectId(projectId.toString())).thenReturn(Optional.empty());
         when(diagramMapper.toEntity(requestDto)).thenReturn(mapped);

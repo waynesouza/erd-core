@@ -53,8 +53,8 @@ public class WebSocketService {
 
             if (existingDiagram.isPresent()) {
                 diagram = existingDiagram.get();
-                diagram.setNodeData(diagramMapper.convertToSting(diagramDataRequestDto.getNodeDataArray()));
-                diagram.setLinkData(diagramMapper.convertToSting(diagramDataRequestDto.getLinkDataArray()));
+                diagram.setNodeData(diagramMapper.toNodes(diagramDataRequestDto.getNodeDataArray()));
+                diagram.setLinkData(diagramMapper.toLinks(diagramDataRequestDto.getLinkDataArray()));
                 logger.info("Updating existing diagram data");
             } else {
                 diagram = diagramMapper.toEntity(diagramDataRequestDto);
@@ -76,7 +76,7 @@ public class WebSocketService {
         try {
             synchronized (monitorOf(projectId)) {
                 Diagram diagram = diagramRepository.findByProjectId(projectId)
-                        .orElseGet(() -> new Diagram("[]", "[]", projectId));
+                        .orElseGet(() -> new Diagram(projectId));
                 DiagramDataResponseDTO current = diagramMapper.toResponseDto(diagram);
 
                 if (patch.getBaseRevision() != null && patch.getBaseRevision() != diagram.getRevision()) {
@@ -94,8 +94,8 @@ public class WebSocketService {
                 List<LinkDataDTO> links = merge(withIds(current.getLinkDataArray()), patch.getUpsertLinks(),
                         patch.getRemovedLinkIds(), LinkDataDTO::getId);
 
-                diagram.setNodeData(diagramMapper.convertToSting(nodes));
-                diagram.setLinkData(diagramMapper.convertToSting(links));
+                diagram.setNodeData(diagramMapper.toNodes(nodes));
+                diagram.setLinkData(diagramMapper.toLinks(links));
                 // Broadcast before releasing the monitor so the states go out in the order they were
                 // produced; otherwise a client could apply an older state after a newer one. Every
                 // client, the sender included, rebases its own pending changes on top of it.
@@ -115,9 +115,9 @@ public class WebSocketService {
     public DiagramDataResponseDTO replaceDiagram(String projectId, List<NodeDataDTO> nodes, List<LinkDataDTO> links) {
         synchronized (monitorOf(projectId)) {
             Diagram diagram = diagramRepository.findByProjectId(projectId)
-                    .orElseGet(() -> new Diagram("[]", "[]", projectId));
-            diagram.setNodeData(diagramMapper.convertToSting(nodes));
-            diagram.setLinkData(diagramMapper.convertToSting(links));
+                    .orElseGet(() -> new Diagram(projectId));
+            diagram.setNodeData(diagramMapper.toNodes(nodes));
+            diagram.setLinkData(diagramMapper.toLinks(links));
             diagram.setRevision(diagram.getRevision() + 1);
 
             DiagramDataResponseDTO saved = diagramMapper.toResponseDto(diagramRepository.save(diagram));

@@ -1,5 +1,6 @@
 package com.erd.core.config;
 
+import com.erd.core.enumeration.LockReleaseReason;
 import com.erd.core.service.CollaborationNotifier;
 import com.erd.core.service.CollaborationService;
 import org.slf4j.Logger;
@@ -34,7 +35,8 @@ public class WebSocketEventListener {
             String userEmail = user.getName();
             logger.info("WebSocket session disconnected for user: {}", userEmail);
             // Without the notifications the other clients would keep showing the entities as locked.
-            collaborationService.clearUserLocks(userEmail).forEach(collaborationNotifier::lockReleased);
+            collaborationService.clearUserLocks(userEmail)
+                    .forEach(lock -> collaborationNotifier.lockReleased(lock, LockReleaseReason.DISCONNECTED));
             logger.info("All entity locks released for disconnected user: {}", userEmail);
         } else {
             logger.info("WebSocket session disconnected (unauthenticated session: {})", accessor.getSessionId());

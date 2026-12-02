@@ -94,7 +94,7 @@ class WebSocketControllerTest {
         webSocketController.handlePatch(patch, ADA);
 
         // Then
-        verify(webSocketService).applyPatch(patch);
+        verify(webSocketService).applyPatch(patch, "ada@erd.com");
     }
 
     @Test
@@ -108,7 +108,7 @@ class WebSocketControllerTest {
         webSocketController.handlePatch(patch, ADA);
 
         // Then
-        verify(webSocketService, never()).applyPatch(any());
+        verify(webSocketService, never()).applyPatch(any(), anyString());
     }
 
     @Test

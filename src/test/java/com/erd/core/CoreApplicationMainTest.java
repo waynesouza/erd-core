@@ -42,7 +42,7 @@ class CoreApplicationMainTest {
         // When & Then
         assertNotNull(CoreApplication.class.getAnnotation(SpringBootApplication.class));
         assertNotNull(CoreApplication.class.getAnnotation(EnableScheduling.class),
-                "The stale-lock reaper in CollaborationService depends on @EnableScheduling");
+                "StaleLockScheduler depends on @EnableScheduling");
         assertNotNull(new CoreApplication());
     }
 

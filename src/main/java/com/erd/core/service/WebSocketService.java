@@ -2,6 +2,7 @@ package com.erd.core.service;
 
 import com.erd.core.dto.LinkDataDTO;
 import com.erd.core.dto.NodeDataDTO;
+import com.erd.core.dto.collaboration.EntityLockDTO;
 import com.erd.core.dto.request.DiagramDataRequestDTO;
 import com.erd.core.dto.request.DiagramPatchRequestDTO;
 import com.erd.core.dto.response.DiagramDataResponseDTO;
@@ -14,15 +15,11 @@ import org.springframework.messaging.MessagingException;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Function;
 
 @Service
 public class WebSocketService {
@@ -33,16 +30,22 @@ public class WebSocketService {
     private final DiagramRepository diagramRepository;
     private final DiagramMapper diagramMapper;
     private final SimpMessagingTemplate messagingTemplate;
+    private final CollaborationService collaborationService;
+    private final CollaborationNotifier collaborationNotifier;
 
     // Patches to one project are applied one at a time: two concurrent read-modify-write cycles on
     // the same document would otherwise both start from the same state and the last save would win.
     // Kept in memory, like the entity locks, so it only holds while there is a single instance.
     private final Map<String, Object> projectMonitors = new ConcurrentHashMap<>();
 
-    public WebSocketService(DiagramRepository diagramRepository, DiagramMapper diagramMapper, SimpMessagingTemplate messagingTemplate) {
+    public WebSocketService(DiagramRepository diagramRepository, DiagramMapper diagramMapper,
+                            SimpMessagingTemplate messagingTemplate, CollaborationService collaborationService,
+                            CollaborationNotifier collaborationNotifier) {
         this.diagramRepository = diagramRepository;
         this.diagramMapper = diagramMapper;
         this.messagingTemplate = messagingTemplate;
+        this.collaborationService = collaborationService;
+        this.collaborationNotifier = collaborationNotifier;
     }
 
     public void save(DiagramDataRequestDTO diagramDataRequestDto) {
@@ -70,7 +73,11 @@ public class WebSocketService {
         }
     }
 
-    public void applyPatch(DiagramPatchRequestDTO patch) {
+    /**
+     * Applies the changes of one client to the stored diagram and sends the new state to the project.
+     * Changes to tables another user has locked are left out, and the sender is told about them.
+     */
+    public void applyPatch(DiagramPatchRequestDTO patch, String editorEmail) {
         String projectId = patch.getProjectId().toString();
 
         try {
@@ -89,10 +96,26 @@ public class WebSocketService {
                     return;
                 }
 
-                List<NodeDataDTO> nodes = merge(current.getNodeDataArray(), patch.getUpsertNodes(),
-                        patch.getRemovedNodeIds(), node -> node.getId() == null ? null : node.getId().toString());
-                List<LinkDataDTO> links = merge(withIds(current.getLinkDataArray()), patch.getUpsertLinks(),
-                        patch.getRemovedLinkIds(), LinkDataDTO::getId);
+                List<NodeDataDTO> currentNodes = current.getNodeDataArray();
+                PatchLockCheck lockCheck = new PatchLockCheck(currentNodes,
+                        nodeId -> isLockedByAnother(nodeId, editorEmail));
+                List<NodeDataDTO> nodes = PatchMerge.merge(currentNodes,
+                        lockCheck.allowedNodes(patch.getCreatedNodes()),
+                        lockCheck.allowedNodes(patch.getUpdatedNodes()),
+                        patch.getUpsertNodes(),
+                        lockCheck.allowedNodeRemovals(patch.getRemovedNodeIds()), PatchMerge::idOf);
+
+                List<LinkDataDTO> currentLinks = PatchMerge.followingRenames(
+                        withIds(current.getLinkDataArray()), currentNodes, nodes);
+                // A change that names a missing table, as after a concurrent rename, is dropped before
+                // the merge, so it does not take the current link with it.
+                List<LinkDataDTO> links = PatchMerge.withoutDanglingLinks(PatchMerge.merge(currentLinks,
+                        PatchMerge.withoutDanglingLinks(
+                                lockCheck.allowedLinkCreations(patch.getCreatedLinks(), currentLinks), nodes),
+                        PatchMerge.withoutDanglingLinks(
+                                lockCheck.allowedLinkUpdates(patch.getUpdatedLinks(), currentLinks), nodes),
+                        patch.getUpsertLinks(),
+                        lockCheck.allowedLinkRemovals(patch.getRemovedLinkIds(), currentLinks), LinkDataDTO::getId), nodes);
 
                 diagram.setNodeData(diagramMapper.toNodes(nodes));
                 diagram.setLinkData(diagramMapper.toLinks(links));
@@ -100,6 +123,10 @@ public class WebSocketService {
                 // produced; otherwise a client could apply an older state after a newer one. Every
                 // client, the sender included, rebases its own pending changes on top of it.
                 sendToTopic(diagramMapper.toResponseDto(diagramRepository.save(diagram)));
+                if (lockCheck.hasRejections()) {
+                    collaborationNotifier.patchRejected(projectId, editorEmail,
+                            lockCheck.rejectedNodeIds(), lockCheck.rejectedLinkIds());
+                }
             }
         } catch (Exception e) {
             logger.error("Error applying diagram patch to project {}", projectId, e);
@@ -130,31 +157,9 @@ public class WebSocketService {
         return projectMonitors.computeIfAbsent(projectId, id -> new Object());
     }
 
-    // Replaces the elements whose id appears in the upserts, appends the new ones and drops the
-    // removed ids. Elements without an id cannot be addressed by a patch and are kept as they are.
-    static <T> List<T> merge(List<T> current, List<T> upserts, List<String> removedIds, Function<T, String> idOf) {
-        Map<String, T> byId = new LinkedHashMap<>();
-        List<T> withoutId = new ArrayList<>();
-
-        for (T element : current) {
-            String id = idOf.apply(element);
-            if (id == null) {
-                withoutId.add(element);
-            } else {
-                byId.put(id, element);
-            }
-        }
-        for (T element : Objects.requireNonNullElse(upserts, List.<T>of())) {
-            String id = idOf.apply(element);
-            if (id != null) {
-                byId.put(id, element);
-            }
-        }
-        Objects.requireNonNullElse(removedIds, List.<String>of()).forEach(byId::remove);
-
-        List<T> result = new ArrayList<>(withoutId);
-        result.addAll(byId.values());
-        return result;
+    private boolean isLockedByAnother(String nodeId, String userEmail) {
+        EntityLockDTO lock = collaborationService.getEntityLock(nodeId);
+        return lock != null && !lock.getUserEmail().equals(userEmail);
     }
 
     // Links saved before LinkDataDTO carried an id get one the first time their diagram is patched,

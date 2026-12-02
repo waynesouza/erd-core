@@ -1,9 +1,11 @@
 package com.erd.core.controller;
 
 import com.erd.core.dto.collaboration.EntityLockDTO;
+import com.erd.core.enumeration.LockReleaseReason;
 import com.erd.core.model.User;
 import com.erd.core.service.CollaborationNotifier;
 import com.erd.core.service.CollaborationService;
+import com.erd.core.service.StaleLockScheduler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
@@ -23,10 +25,13 @@ public class CollaborationController {
 
     private final CollaborationService collaborationService;
     private final CollaborationNotifier collaborationNotifier;
+    private final StaleLockScheduler staleLockScheduler;
 
-    public CollaborationController(CollaborationService collaborationService, CollaborationNotifier collaborationNotifier) {
+    public CollaborationController(CollaborationService collaborationService, CollaborationNotifier collaborationNotifier,
+                                   StaleLockScheduler staleLockScheduler) {
         this.collaborationService = collaborationService;
         this.collaborationNotifier = collaborationNotifier;
+        this.staleLockScheduler = staleLockScheduler;
     }
 
     // The lock owner is always the authenticated caller; any userEmail/userName in the body is ignored.
@@ -74,7 +79,7 @@ public class CollaborationController {
             
             // Send WebSocket notification to other project users
             if (lockToRemove != null) {
-                collaborationNotifier.lockReleased(lockToRemove);
+                collaborationNotifier.lockReleased(lockToRemove, LockReleaseReason.USER);
             }
             
             return ResponseEntity.ok().build();
@@ -124,7 +129,8 @@ public class CollaborationController {
         try {
             logger.info("Clear user locks request: userEmail={}", userEmail);
 
-            collaborationService.clearUserLocks(userEmail);
+            collaborationService.clearUserLocks(userEmail)
+                    .forEach(lock -> collaborationNotifier.lockReleased(lock, LockReleaseReason.USER));
             return ResponseEntity.ok().build();
 
         } catch (Exception e) {
@@ -138,7 +144,7 @@ public class CollaborationController {
         try {
             logger.info("Cleanup stale locks request");
 
-            collaborationService.cleanupStaleLocks();
+            staleLockScheduler.releaseStaleLocks();
             return ResponseEntity.ok().build();
 
         } catch (Exception e) {

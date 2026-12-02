@@ -1,14 +1,17 @@
 package com.erd.core.controller;
 
 import com.erd.core.dto.collaboration.EntityLockDTO;
+import com.erd.core.enumeration.LockReleaseReason;
 import com.erd.core.enumeration.RoleEnum;
 import com.erd.core.model.User;
 import com.erd.core.service.CollaborationNotifier;
 import com.erd.core.service.CollaborationService;
+import com.erd.core.service.StaleLockScheduler;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.MediaType;
@@ -25,6 +28,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -62,13 +66,16 @@ class CollaborationControllerTest {
     @Mock
     private SimpMessagingTemplate messagingTemplate;
 
+    @Mock
+    private StaleLockScheduler staleLockScheduler;
+
     private CollaborationController collaborationController;
 
     @BeforeEach
     void setUp() {
         // A real notifier over the mocked template, so the tests still see the exact broadcast.
         collaborationController = new CollaborationController(
-                collaborationService, new CollaborationNotifier(messagingTemplate));
+                collaborationService, new CollaborationNotifier(messagingTemplate), staleLockScheduler);
         mockMvc = MockMvcBuilders.standaloneSetup(collaborationController).build();
         objectMapper = new ObjectMapper();
         User ada = new User("Ada", "Lovelace", USER_EMAIL, "encoded", RoleEnum.USER);
@@ -89,6 +96,14 @@ class CollaborationControllerTest {
 
     private String unlockPayload() throws Exception {
         return objectMapper.writeValueAsString(Map.of("entityId", ENTITY_ID, "userEmail", USER_EMAIL));
+    }
+
+    private void assertReleaseAnnounced(LockReleaseReason reason) {
+        ArgumentCaptor<Object> message = ArgumentCaptor.forClass(Object.class);
+        verify(messagingTemplate).convertAndSend(eq("/topic/collaboration/" + PROJECT_ID), message.capture());
+        Map<?, ?> payload = (Map<?, ?>) ((Map<?, ?>) message.getValue()).get("payload");
+        assertEquals(ENTITY_ID, payload.get("entityId"));
+        assertEquals(reason, payload.get("reason"));
     }
 
     // ------------------------------------------------------------------
@@ -211,7 +226,7 @@ class CollaborationControllerTest {
                 .andExpect(status().isOk());
 
         verify(collaborationService).unlockEntity(ENTITY_ID, USER_EMAIL);
-        verify(messagingTemplate).convertAndSend(eq("/topic/collaboration/" + PROJECT_ID), any(Object.class));
+        assertReleaseAnnounced(LockReleaseReason.USER);
     }
 
     @Test
@@ -339,12 +354,15 @@ class CollaborationControllerTest {
     // ------------------------------------------------------------------
 
     @Test
-    void testClearUserLocks_returnsOk() throws Exception {
+    void testClearUserLocks_releasesTheLocksAndNotifiesTheProjectTopic() throws Exception {
+        // Given
+        when(collaborationService.clearUserLocks(USER_EMAIL)).thenReturn(List.of(lock()));
+
         // When & Then
         mockMvc.perform(delete("/api/collaboration/user-locks/{userEmail}", USER_EMAIL))
                 .andExpect(status().isOk());
 
-        verify(collaborationService).clearUserLocks(USER_EMAIL);
+        assertReleaseAnnounced(LockReleaseReason.USER);
     }
 
     @Test
@@ -363,13 +381,13 @@ class CollaborationControllerTest {
         mockMvc.perform(post("/api/collaboration/cleanup-stale-locks"))
                 .andExpect(status().isOk());
 
-        verify(collaborationService).cleanupStaleLocks();
+        verify(staleLockScheduler).releaseStaleLocks();
     }
 
     @Test
     void testCleanupStaleLocks_returnsServerErrorOnFailure() throws Exception {
         // Given
-        doThrow(new RuntimeException("boom")).when(collaborationService).cleanupStaleLocks();
+        doThrow(new RuntimeException("boom")).when(staleLockScheduler).releaseStaleLocks();
 
         // When & Then
         mockMvc.perform(post("/api/collaboration/cleanup-stale-locks"))

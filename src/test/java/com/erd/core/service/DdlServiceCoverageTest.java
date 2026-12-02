@@ -8,6 +8,7 @@ import com.erd.core.dto.request.ImportDdlRequestDTO;
 import com.erd.core.dto.response.DiagramDataResponseDTO;
 import com.erd.core.dto.response.ExportDdlResponseDTO;
 import com.erd.core.dto.response.ImportDdlResponseDTO;
+import com.erd.core.enumeration.LockReleaseReason;
 import com.erd.core.exception.DdlImportException;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -701,8 +702,8 @@ class DdlServiceCoverageTest {
         InOrder order = inOrder(webSocketService, collaborationService, collaborationNotifier);
         order.verify(webSocketService).replaceDiagram(eq(PROJECT_ID), any(), any());
         order.verify(collaborationService).clearProjectLocks(PROJECT_ID);
-        order.verify(collaborationNotifier).lockReleased(first);
-        order.verify(collaborationNotifier).lockReleased(second);
+        order.verify(collaborationNotifier).lockReleased(first, LockReleaseReason.IMPORT);
+        order.verify(collaborationNotifier).lockReleased(second, LockReleaseReason.IMPORT);
     }
 
     @Test

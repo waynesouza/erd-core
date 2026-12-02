@@ -3,10 +3,12 @@ package com.erd.core.service;
 import com.erd.core.dto.collaboration.EntityLockDTO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -99,15 +101,31 @@ class CollaborationServiceTest {
     }
 
     @Test
-    void testLockEntity_isIdempotentForTheSameUser() {
-        // Given
+    void testLockEntity_renewsTheLockForItsOwner() {
+        // Given - a lock about to expire
         EntityLockDTO first = collaborationService.lockEntity(ENTITY_ID, PROJECT_ID, OWNER_EMAIL, "Ada Lovelace");
+        LocalDateTime aWhileAgo = LocalDateTime.now().minusMinutes(4);
+        first.setLockedAt(aWhileAgo);
 
         // When
-        EntityLockDTO second = collaborationService.lockEntity(ENTITY_ID, PROJECT_ID, OWNER_EMAIL, "Ada Lovelace");
+        EntityLockDTO renewed = collaborationService.lockEntity(ENTITY_ID, PROJECT_ID, OWNER_EMAIL, "Ada Lovelace");
 
         // Then
-        assertSame(first, second, "Re-locking by the same user must return the existing lock");
+        assertEquals(OWNER_EMAIL, renewed.getUserEmail());
+        assertTrue(renewed.getLockedAt().isAfter(aWhileAgo));
+        assertSame(renewed, collaborationService.getEntityLock(ENTITY_ID));
+    }
+
+    @Test
+    void testLockEntity_stillRefusesAnotherUserAfterARenewal() {
+        // Given
+        collaborationService.lockEntity(ENTITY_ID, PROJECT_ID, OWNER_EMAIL, "Ada Lovelace");
+        EntityLockDTO renewed = collaborationService.lockEntity(ENTITY_ID, PROJECT_ID, OWNER_EMAIL, "Ada Lovelace");
+
+        // When & Then
+        assertThrows(RuntimeException.class,
+                () -> collaborationService.lockEntity(ENTITY_ID, PROJECT_ID, "grace@erd.com", "Grace Hopper"));
+        assertSame(renewed, collaborationService.getEntityLock(ENTITY_ID));
     }
 
     @Test
@@ -238,33 +256,56 @@ class CollaborationServiceTest {
     }
 
     // ------------------------------------------------------------------
-    // scheduled cleanup
+    // stale locks
     // ------------------------------------------------------------------
 
     @Test
-    void testCleanupStaleLocks_dropsLocksOlderThanFiveMinutesAndKeepsFreshOnes() {
+    void testRemoveStaleLocks_removesAndReturnsOnlyTheLocksFromBeforeTheCutoff() {
         // Given
-        collaborationService.lockEntity("stale-table", PROJECT_ID, OWNER_EMAIL, "Ada");
-        collaborationService.lockEntity("fresh-table", PROJECT_ID, OWNER_EMAIL, "Ada");
-        collaborationService.getEntityLock("stale-table").setLockedAt(LocalDateTime.now().minusMinutes(10));
+        LocalDateTime cutoff = LocalDateTime.of(2026, 1, 1, 12, 0);
+        EntityLockDTO stale = collaborationService.lockEntity("stale-table", PROJECT_ID, OWNER_EMAIL, "Ada");
+        stale.setLockedAt(cutoff.minusSeconds(1));
+        collaborationService.lockEntity("table-at-the-cutoff", PROJECT_ID, OWNER_EMAIL, "Ada").setLockedAt(cutoff);
 
         // When
-        collaborationService.cleanupStaleLocks();
+        List<EntityLockDTO> released = collaborationService.removeStaleLocks(cutoff);
 
         // Then
+        assertEquals(List.of(stale), released);
         assertFalse(collaborationService.isEntityLocked("stale-table"));
-        assertTrue(collaborationService.isEntityLocked("fresh-table"));
+        assertTrue(collaborationService.isEntityLocked("table-at-the-cutoff"));
     }
 
     @Test
-    void testCleanupStaleLocks_isANoOpWhenThereIsNothingToReap() {
+    void testRemoveStaleLocks_returnsNothingWhenNoLockIsStale() {
         // Given
         collaborationService.lockEntity(ENTITY_ID, PROJECT_ID, OWNER_EMAIL, "Ada");
 
+        // When & Then
+        assertTrue(collaborationService.removeStaleLocks(LocalDateTime.now().minusMinutes(5)).isEmpty());
+        assertTrue(collaborationService.isEntityLocked(ENTITY_ID));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void testRemoveStaleLocks_keepsALockRenewedWhileItWasBeingChecked() {
+        // Given - the owner renews the lock right after the sweep read its stale date
+        EntityLockDTO staleWhenRead = new EntityLockDTO(
+                ENTITY_ID, OWNER_EMAIL, OWNER_EMAIL, "Ada", LocalDateTime.now().minusMinutes(10), PROJECT_ID) {
+            @Override
+            public LocalDateTime getLockedAt() {
+                collaborationService.lockEntity(ENTITY_ID, PROJECT_ID, OWNER_EMAIL, "Ada");
+                return super.getLockedAt();
+            }
+        };
+        ((Map<String, EntityLockDTO>) ReflectionTestUtils.getField(collaborationService, "entityLocks"))
+                .put(ENTITY_ID, staleWhenRead);
+
         // When
-        collaborationService.cleanupStaleLocks();
+        List<EntityLockDTO> released = collaborationService.removeStaleLocks(LocalDateTime.now().minusMinutes(5));
 
         // Then
+        assertTrue(released.isEmpty());
         assertTrue(collaborationService.isEntityLocked(ENTITY_ID));
     }
 

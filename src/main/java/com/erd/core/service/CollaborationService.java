@@ -3,7 +3,6 @@ package com.erd.core.service;
 import com.erd.core.dto.collaboration.EntityLockDTO;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -32,18 +31,16 @@ public class CollaborationService {
                 projectId
         );
 
-        // putIfAbsent checks and claims the lock in one atomic step, so two simultaneous requests
-        // for the same entity can never both succeed.
-        EntityLockDTO existingLock = entityLocks.putIfAbsent(entityId, candidate);
-        if (existingLock == null) {
-            logger.info("Entity {} locked successfully by user {}", entityId, userEmail);
-            return candidate;
+        // compute checks and claims the lock in one atomic step, so two simultaneous requests for the
+        // same entity can never both succeed. A lock its owner asks for again is renewed, so it does
+        // not expire while the editor is open.
+        EntityLockDTO lock = entityLocks.compute(entityId, (id, existing) ->
+                existing == null || existing.getUserEmail().equals(userEmail) ? candidate : existing);
+        if (!lock.getUserEmail().equals(userEmail)) {
+            throw new RuntimeException("Entity is already locked by " + lock.getUserEmail());
         }
-        if (!existingLock.getUserEmail().equals(userEmail)) {
-            throw new RuntimeException("Entity is already locked by " + existingLock.getUserEmail());
-        }
-        // Entity already locked by same user, return existing lock
-        return existingLock;
+        logger.info("Entity {} locked successfully by user {}", entityId, userEmail);
+        return lock;
     }
 
     public void unlockEntity(String entityId, String userEmail) {
@@ -107,18 +104,16 @@ public class CollaborationService {
         return released;
     }
 
-    @Scheduled(fixedRate = 120000) // Run every 2 minutes
-    public void cleanupStaleLocks() {
-        LocalDateTime fiveMinutesAgo = LocalDateTime.now().minusMinutes(5);
-
-        entityLocks.entrySet().removeIf(entry -> {
-            boolean isStale = entry.getValue().getLockedAt().isBefore(fiveMinutesAgo);
-            if (isStale) {
-                logger.info("Removing stale lock for entity {} locked by {}", 
-                           entry.getKey(), entry.getValue().getUserEmail());
-            }
-            return isStale;
-        });
+    // Returns the locks it dropped so the caller can tell the collaborators about them. A lock renewed
+    // after it was found stale is another object by then, so it is neither dropped nor returned.
+    public List<EntityLockDTO> removeStaleLocks(LocalDateTime cutoff) {
+        List<EntityLockDTO> released = entityLocks.values().stream()
+                .filter(lock -> lock.getLockedAt().isBefore(cutoff))
+                .filter(lock -> entityLocks.remove(lock.getEntityId(), lock))
+                .toList();
+        released.forEach(lock -> logger.info("Removed stale lock for entity {} locked by {}",
+                lock.getEntityId(), lock.getUserEmail()));
+        return released;
     }
 
 }

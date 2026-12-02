@@ -1,6 +1,7 @@
 package com.erd.core.config;
 
 import com.erd.core.dto.collaboration.EntityLockDTO;
+import com.erd.core.enumeration.LockReleaseReason;
 import com.erd.core.service.CollaborationNotifier;
 import com.erd.core.service.CollaborationService;
 import org.junit.jupiter.api.Test;
@@ -58,8 +59,8 @@ class WebSocketEventListenerTest {
         webSocketEventListener.handleWebSocketDisconnect(disconnectEvent(user));
 
         // Then - each released lock is announced to the other members of its project
-        verify(collaborationNotifier).lockReleased(users);
-        verify(collaborationNotifier).lockReleased(orders);
+        verify(collaborationNotifier).lockReleased(users, LockReleaseReason.DISCONNECTED);
+        verify(collaborationNotifier).lockReleased(orders, LockReleaseReason.DISCONNECTED);
     }
 
     @Test

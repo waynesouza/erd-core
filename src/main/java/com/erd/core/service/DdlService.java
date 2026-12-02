@@ -7,6 +7,7 @@ import com.erd.core.dto.request.ImportDdlRequestDTO;
 import com.erd.core.dto.response.DiagramDataResponseDTO;
 import com.erd.core.dto.response.ExportDdlResponseDTO;
 import com.erd.core.dto.response.ImportDdlResponseDTO;
+import com.erd.core.enumeration.LockReleaseReason;
 import com.erd.core.exception.DdlImportException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -57,7 +58,8 @@ public class DdlService {
         webSocketService.replaceDiagram(projectId, schema.nodes(), schema.links());
         // The tables these locks protected are gone. Releasing them, and saying so, lets the
         // collaborators who held them close their editors instead of saving tables that no longer exist.
-        collaborationService.clearProjectLocks(projectId).forEach(collaborationNotifier::lockReleased);
+        collaborationService.clearProjectLocks(projectId)
+                .forEach(lock -> collaborationNotifier.lockReleased(lock, LockReleaseReason.IMPORT));
             
         logger.info("DDL import completed for projectId: {} with {} warning(s)", projectId, schema.warnings().size());
         return new ImportDdlResponseDTO(schema.nodes().size(), schema.links().size(), schema.warnings());

@@ -538,9 +538,9 @@ class DdlScriptReaderTest {
     void testRead_placesTheTablesSideBySide() {
         ImportedSchema schema = DdlScriptReader.read("CREATE TABLE a (id INT PRIMARY KEY); CREATE TABLE b (id INT PRIMARY KEY);");
 
-        assertEquals("0", table(schema, "a").getLocation().getX());
-        assertEquals("300", table(schema, "b").getLocation().getX());
-        assertEquals("50", table(schema, "b").getLocation().getY());
+        assertEquals(0.0, table(schema, "a").getLocation().getX());
+        assertEquals(300.0, table(schema, "b").getLocation().getX());
+        assertEquals(50.0, table(schema, "b").getLocation().getY());
         assertNotNull(table(schema, "a").getId());
     }
 

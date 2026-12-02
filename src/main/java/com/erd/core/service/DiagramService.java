@@ -31,7 +31,8 @@ public class DiagramService {
         DiagramDataResponseDTO dataResponseDto = diagramRepository.findByProjectId(projectId)
                 .map(diagramMapper::toResponseDto)
                 .orElseThrow(() -> new RuntimeException("Diagram not found for projectId: " + projectId));
-        logger.info("Returning diagram data: {}", diagramMapper.convertToSting(dataResponseDto));
+        logger.info("Returning diagram of projectId {} with {} table(s) and {} relationship(s)", projectId,
+                dataResponseDto.getNodeDataArray().size(), dataResponseDto.getLinkDataArray().size());
         return dataResponseDto;
     }
 

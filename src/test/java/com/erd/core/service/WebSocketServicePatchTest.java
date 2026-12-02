@@ -7,7 +7,6 @@ import com.erd.core.dto.response.DiagramDataResponseDTO;
 import com.erd.core.mapper.DiagramMapper;
 import com.erd.core.model.mongo.Diagram;
 import com.erd.core.repository.mongo.DiagramRepository;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -38,9 +37,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * {@link WebSocketService#applyPatch} is mostly JSON in and JSON out, so it runs here with the real
- * {@link DiagramMapper} and a repository double that keeps the stored document in memory - the
- * same read-modify-write cycle MongoDB sees.
+ * {@link WebSocketService#applyPatch} is mostly mapping between the DTOs and the stored document, so
+ * it runs here with the real {@link DiagramMapper} and a repository double that keeps the stored
+ * document in memory and hands out a copy on each read - the same read-modify-write cycle MongoDB sees.
  */
 @ExtendWith(MockitoExtension.class)
 class WebSocketServicePatchTest {
@@ -53,22 +52,15 @@ class WebSocketServicePatchTest {
     @Mock
     private SimpMessagingTemplate messagingTemplate;
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final DiagramMapper diagramMapper = new DiagramMapper();
     private final AtomicReference<Diagram> stored = new AtomicReference<>();
     private WebSocketService webSocketService;
 
     @BeforeEach
     void setUp() {
-        webSocketService = new WebSocketService(diagramRepository, new DiagramMapper(objectMapper), messagingTemplate);
-        lenient().when(diagramRepository.findByProjectId(PROJECT_ID.toString())).thenAnswer(invocation -> {
-            Diagram current = stored.get();
-            if (current == null) {
-                return Optional.empty();
-            }
-            Diagram copy = new Diagram(current.getNodeData(), current.getLinkData(), current.getProjectId());
-            copy.setRevision(current.getRevision());
-            return Optional.of(copy);
-        });
+        webSocketService = new WebSocketService(diagramRepository, diagramMapper, messagingTemplate);
+        lenient().when(diagramRepository.findByProjectId(PROJECT_ID.toString()))
+                .thenAnswer(invocation -> Optional.ofNullable(stored.get()).map(this::copyOf));
         lenient().when(diagramRepository.save(any(Diagram.class))).thenAnswer(invocation -> {
             Diagram saved = invocation.getArgument(0);
             stored.set(saved);
@@ -76,18 +68,29 @@ class WebSocketServicePatchTest {
         });
     }
 
-    private void store(List<NodeDataDTO> nodes, List<LinkDataDTO> links) throws Exception {
-        stored.set(new Diagram(objectMapper.writeValueAsString(nodes), objectMapper.writeValueAsString(links),
-                PROJECT_ID.toString()));
+    // A read from MongoDB builds new objects, so changes to them never reach the stored document.
+    private Diagram copyOf(Diagram current) {
+        Diagram copy = new Diagram(current.getProjectId());
+        copy.setNodeData(diagramMapper.toNodes(diagramMapper.toNodeDtos(current.getNodeData())));
+        copy.setLinkData(diagramMapper.toLinks(diagramMapper.toLinkDtos(current.getLinkData())));
+        copy.setRevision(current.getRevision());
+        return copy;
     }
 
-    private void store(List<NodeDataDTO> nodes, long revision) throws Exception {
+    private void store(List<NodeDataDTO> nodes, List<LinkDataDTO> links) {
+        Diagram diagram = new Diagram(PROJECT_ID.toString());
+        diagram.setNodeData(diagramMapper.toNodes(nodes));
+        diagram.setLinkData(diagramMapper.toLinks(links));
+        stored.set(diagram);
+    }
+
+    private void store(List<NodeDataDTO> nodes, long revision) {
         store(nodes, List.of());
         stored.get().setRevision(revision);
     }
 
     private DiagramDataResponseDTO storedState() {
-        return new DiagramMapper(objectMapper).toResponseDto(stored.get());
+        return diagramMapper.toResponseDto(stored.get());
     }
 
     private static NodeDataDTO node(UUID id, String key) {
@@ -117,7 +120,7 @@ class WebSocketServicePatchTest {
     }
 
     @Test
-    void testApplyPatch_replacesAppendsAndRemovesNodesById() throws Exception {
+    void testApplyPatch_replacesAppendsAndRemovesNodesById() {
         // Given
         UUID users = UUID.randomUUID();
         UUID orders = UUID.randomUUID();
@@ -137,7 +140,7 @@ class WebSocketServicePatchTest {
     }
 
     @Test
-    void testApplyPatch_keepsTheChangesOfAnotherClientToOtherElements() throws Exception {
+    void testApplyPatch_keepsTheChangesOfAnotherClientToOtherElements() {
         // Given - client A already renamed "users"; client B, unaware of it, edits "orders"
         UUID users = UUID.randomUUID();
         UUID orders = UUID.randomUUID();
@@ -169,7 +172,7 @@ class WebSocketServicePatchTest {
     }
 
     @Test
-    void testApplyPatch_givesLegacyLinksAnIdAndLetsThemBeRemoved() throws Exception {
+    void testApplyPatch_givesLegacyLinksAnIdAndLetsThemBeRemoved() {
         // Given - a link saved before links carried an id
         store(List.of(), List.of(link(null, "orders", "users")));
 
@@ -190,7 +193,7 @@ class WebSocketServicePatchTest {
     }
 
     @Test
-    void testApplyPatch_keepsNodesWithoutAnIdAndIgnoresUpsertsWithoutOne() throws Exception {
+    void testApplyPatch_keepsNodesWithoutAnIdAndIgnoresUpsertsWithoutOne() {
         // Given
         store(List.of(node(null, "legacy_table")), List.of());
         DiagramPatchRequestDTO patch = patch();
@@ -204,7 +207,7 @@ class WebSocketServicePatchTest {
     }
 
     @Test
-    void testApplyPatch_toleratesMissingLists() throws Exception {
+    void testApplyPatch_toleratesMissingLists() {
         // Given - a client that only sends removals leaves the other lists out of the JSON
         UUID users = UUID.randomUUID();
         store(List.of(node(users, "users")), List.of(link("link-1", "users", "users")));
@@ -242,7 +245,7 @@ class WebSocketServicePatchTest {
         when(diagramRepository.findByProjectId(PROJECT_ID.toString())).thenAnswer(invocation -> {
             Diagram current = stored.get();
             Thread.sleep(5);
-            return Optional.of(new Diagram(current.getNodeData(), current.getLinkData(), current.getProjectId()));
+            return Optional.of(copyOf(current));
         });
         int clients = 8;
         ExecutorService pool = Executors.newFixedThreadPool(clients);
@@ -278,7 +281,7 @@ class WebSocketServicePatchTest {
     // ------------------------------------------------------------------
 
     @Test
-    void testApplyPatch_discardsAPatchComputedAgainstAnEarlierRevision() throws Exception {
+    void testApplyPatch_discardsAPatchComputedAgainstAnEarlierRevision() {
         // Given - the diagram was replaced (revision 2) after the client computed its patch on revision 1
         UUID imported = UUID.randomUUID();
         store(List.of(node(imported, "imported")), 2);
@@ -299,7 +302,7 @@ class WebSocketServicePatchTest {
     }
 
     @Test
-    void testApplyPatch_appliesAPatchComputedAgainstTheCurrentRevision() throws Exception {
+    void testApplyPatch_appliesAPatchComputedAgainstTheCurrentRevision() {
         // Given
         store(List.of(node(UUID.randomUUID(), "imported")), 2);
         DiagramPatchRequestDTO current = patch();
@@ -315,7 +318,7 @@ class WebSocketServicePatchTest {
     }
 
     @Test
-    void testReplaceDiagram_replacesTheContentIncrementsTheRevisionAndBroadcastsIt() throws Exception {
+    void testReplaceDiagram_replacesTheContentIncrementsTheRevisionAndBroadcastsIt() {
         // Given
         store(List.of(node(UUID.randomUUID(), "old_table")), 3);
         LinkDataDTO imported = link("link-1", "orders", "users");

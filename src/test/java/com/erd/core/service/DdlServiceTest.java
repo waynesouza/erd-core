@@ -53,13 +53,7 @@ class DdlServiceTest {
 
     @BeforeEach
     void setUp() {
-        // Setup sample data for tests
-        String sampleNodeDataJson = "[{\"id\":\"bd8e59b4-e4fa-4108-9451-e01a5ca747b4\",\"key\":\"table1\",\"items\":[{\"name\":\"id\",\"type\":\"INTEGER\",\"pk\":true,\"fk\":false,\"unique\":false,\"notNull\":true,\"autoIncrement\":true,\"defaultValue\":\"\"},{\"name\":\"table2_id\",\"type\":\"INTEGER\",\"pk\":false,\"fk\":true,\"unique\":false,\"notNull\":true,\"autoIncrement\":false,\"defaultValue\":\"\"}],\"location\":{\"x\":\"-338.81008236970797\",\"y\":\"53.7535226836556\"}},{\"id\":\"696db9d7-debc-42d3-963c-b30334054664\",\"key\":\"table2\",\"items\":[{\"name\":\"id\",\"type\":\"INTEGER\",\"pk\":true,\"fk\":false,\"unique\":false,\"notNull\":true,\"autoIncrement\":true,\"defaultValue\":\"\"}],\"location\":{\"x\":\"156.0454087970379\",\"y\":\"36.19404426222769\"}}]";
-        String sampleLinkDataJson = "[{\"from\":\"table1\",\"to\":\"table2\",\"text\":\"N:1\",\"toText\":\"1\"}]";
-
         sampleDiagramData = new DiagramDataResponseDTO();
-        sampleDiagramData.setNodeData(sampleNodeDataJson);
-        sampleDiagramData.setLinkData(sampleLinkDataJson);
         sampleDiagramData.setProjectId("test-project");
     }
 
@@ -228,23 +222,17 @@ class DdlServiceTest {
     }
 
     @Test
-    void testExportDdlWithNullStringsButPopulatedArrays() {
+    void testExportDdlFromPopulatedArrays() {
         // Given
         String projectId = "test-project";
         
-        // Create mock diagram data with populated arrays but null strings
-        DiagramDataResponseDTO diagramData = new DiagramDataResponseDTO();
-        
         // Populated arrays (the way data actually comes from the service)
+        DiagramDataResponseDTO diagramData = new DiagramDataResponseDTO();
         List<NodeDataDTO> nodeDataList = createMockNodeDataList();
         List<LinkDataDTO> linkDataList = createMockLinkDataList();
         
         diagramData.setNodeDataArray(nodeDataList);
         diagramData.setLinkDataArray(linkDataList);
-        
-        // Null strings (simulating the actual problem)
-        diagramData.setNodeData(null);
-        diagramData.setLinkData(null);
         diagramData.setProjectId(projectId);
         
         when(diagramService.getDiagramByProjectId(projectId)).thenReturn(diagramData);
@@ -608,7 +596,7 @@ class DdlServiceTest {
         node.setKey(key);
         node.setItems(items);
         LocationDTO loc = new LocationDTO();
-        loc.setX("0"); loc.setY("0");
+        loc.setX(0.0); loc.setY(0.0);
         node.setLocation(loc);
         return node;
     }
@@ -653,8 +641,8 @@ class DdlServiceTest {
         table1.setItems(List.of(table1Id, table1FkId));
 
         LocationDTO table1Location = new LocationDTO();
-        table1Location.setX("-338.81008236970797");
-        table1Location.setY("53.7535226836556");
+        table1Location.setX(-338.81008236970797);
+        table1Location.setY(53.7535226836556);
         table1.setLocation(table1Location);
 
         // Create table2
@@ -675,8 +663,8 @@ class DdlServiceTest {
         table2.setItems(List.of(table2Id));
 
         LocationDTO table2Location = new LocationDTO();
-        table2Location.setX("156.0454087970379");
-        table2Location.setY("36.19404426222769");
+        table2Location.setX(156.0454087970379);
+        table2Location.setY(36.19404426222769);
         table2.setLocation(table2Location);
 
         return List.of(table1, table2);

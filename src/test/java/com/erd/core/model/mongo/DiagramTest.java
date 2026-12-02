@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Unlike the JPA entities, {@link Diagram} assigns its own identifier in the constructor rather
@@ -20,21 +21,22 @@ class DiagramTest {
 
         // Then
         assertNotNull(diagram.getId(), "The no-args constructor must assign a UUID");
-        assertNull(diagram.getNodeData());
-        assertNull(diagram.getLinkData());
+        assertTrue(diagram.getNodeData().isEmpty());
+        assertTrue(diagram.getLinkData().isEmpty());
         assertNull(diagram.getProjectId());
     }
 
     @Test
-    void testAllArgsConstructor_generatesAnIdentifierAndStoresTheData() {
+    void testProjectConstructor_generatesAnIdentifierAndStartsEmpty() {
         // When
-        Diagram diagram = new Diagram("[{\"key\":\"users\"}]", "[{\"from\":\"a\"}]", "project-1");
+        Diagram diagram = new Diagram("project-1");
 
         // Then
         assertNotNull(diagram.getId());
-        assertEquals("[{\"key\":\"users\"}]", diagram.getNodeData());
-        assertEquals("[{\"from\":\"a\"}]", diagram.getLinkData());
+        assertTrue(diagram.getNodeData().isEmpty());
+        assertTrue(diagram.getLinkData().isEmpty());
         assertEquals("project-1", diagram.getProjectId());
+        assertEquals(0L, diagram.getRevision());
     }
 
     @Test

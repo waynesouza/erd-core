@@ -32,6 +32,10 @@ import com.erd.core.model.RefreshToken;
 import com.erd.core.model.Team;
 import com.erd.core.model.User;
 import com.erd.core.model.mongo.Diagram;
+import com.erd.core.model.mongo.DiagramAttribute;
+import com.erd.core.model.mongo.DiagramLink;
+import com.erd.core.model.mongo.DiagramLocation;
+import com.erd.core.model.mongo.DiagramNode;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.http.ResponseCookie;
@@ -55,7 +59,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Contract test for the project's data-carrier classes (DTOs and persistence models).
  * <p>
- * These 31 classes are written by hand (the project uses neither Lombok nor records), so they
+ * These 36 classes are written by hand (the project uses neither Lombok nor records), so they
  * contribute roughly 700 lines of constructors and accessors. Rather than duplicating the same
  * boilerplate assertions across 30 test classes, this test drives each class reflectively:
  * <ol>
@@ -106,7 +110,12 @@ class PojoContractTest {
                 RefreshToken.class,
                 Team.class,
                 User.class,
-                Diagram.class
+                // com.erd.core.model.mongo
+                Diagram.class,
+                DiagramNode.class,
+                DiagramAttribute.class,
+                DiagramLocation.class,
+                DiagramLink.class
         );
     }
 

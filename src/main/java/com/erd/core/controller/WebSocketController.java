@@ -37,7 +37,7 @@ public class WebSocketController {
     @MessageMapping("/patch")
     public void handlePatch(DiagramPatchRequestDTO diagramPatchRequestDto, Principal principal) {
         if (canEdit(diagramPatchRequestDto.getProjectId(), principal)) {
-            webSocketService.applyPatch(diagramPatchRequestDto);
+            webSocketService.applyPatch(diagramPatchRequestDto, principal.getName());
         }
     }
 

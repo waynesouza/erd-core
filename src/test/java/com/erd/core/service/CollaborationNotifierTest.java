@@ -13,6 +13,7 @@ import org.springframework.messaging.MessagingException;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -61,6 +62,20 @@ class CollaborationNotifierTest {
     }
 
     @Test
+    void testPatchRejected_sendsTheRejectedElementsAndWhoSentThem() {
+        // When
+        collaborationNotifier.patchRejected("p1", "grace@erd.com", List.of("users"), List.of("link-1"));
+
+        // Then
+        assertSent(Map.of(
+                "type", "PATCH_REJECTED",
+                "payload", Map.of("userEmail", "grace@erd.com", "nodeIds", List.of("users"),
+                        "linkIds", List.of("link-1"), "reason", "LOCKED"),
+                "projectId", "p1",
+                "userEmail", "grace@erd.com"));
+    }
+
+    @Test
     void testNotifications_doNotFailWhenTheBrokerIsUnavailable() {
         // Given
         doThrow(new MessagingException("broker unavailable"))
@@ -69,6 +84,7 @@ class CollaborationNotifierTest {
         // When & Then
         assertDoesNotThrow(() -> collaborationNotifier.lockAcquired(LOCK));
         assertDoesNotThrow(() -> collaborationNotifier.lockReleased(LOCK, LockReleaseReason.EXPIRED));
+        assertDoesNotThrow(() -> collaborationNotifier.patchRejected("p1", "grace@erd.com", List.of(), List.of()));
     }
 
 }

@@ -198,6 +198,19 @@ class RealTimeChannelIntegrationTest {
         return stored;
     }
 
+    private Map<String, Object> patch(String operation, Object elements) {
+        return Map.of("projectId", project.getId().toString(), operation, elements);
+    }
+
+    private static Map<String, Object> table(UUID id, String name, int x) {
+        return Map.of("id", id.toString(), "key", name, "items", List.of(), "location", Map.of("x", x, "y", 20));
+    }
+
+    private static List<String> keys(DiagramDataResponseDTO state) {
+        assertNotNull(state, "The patch should be broadcast");
+        return state.getNodeDataArray().stream().map(node -> node.getKey()).toList();
+    }
+
     // The coordinates go as text, as clients that predate numeric locations sent them.
     private Map<String, Object> diagramWithTable(String tableName) {
         return Map.of(
@@ -338,6 +351,26 @@ class RealTimeChannelIntegrationTest {
     }
 
     @Test
+    void testAStaleUpdateDoesNotBringBackADeletedTable() throws Exception {
+        // Given - the owner and the editor both have "users" in their diagrams
+        keepTheStoredDiagram();
+        UUID users = UUID.randomUUID();
+        StompSession ownerSession = connect(owner);
+        StompSession editorSession = connect(editor);
+        BlockingQueue<DiagramDataResponseDTO> ownerInbox = subscribeToDiagram(ownerSession);
+        ownerSession.send("/app/patch", patch("createdNodes", List.of(table(users, "users", 10))));
+        assertEquals(List.of("users"), keys(ownerInbox.poll(5, TimeUnit.SECONDS)));
+
+        // When - the owner deletes it and the editor's move, made before that, arrives afterwards
+        ownerSession.send("/app/patch", patch("removedNodeIds", List.of(users.toString())));
+        assertEquals(List.of(), keys(ownerInbox.poll(5, TimeUnit.SECONDS)));
+        editorSession.send("/app/patch", patch("updatedNodes", List.of(table(users, "users", 300))));
+
+        // Then
+        assertEquals(List.of(), keys(ownerInbox.poll(5, TimeUnit.SECONDS)));
+    }
+
+    @Test
     void testAnExpiredLockIsAnnouncedToTheProject() throws Exception {
         // Given - the editor's client stopped renewing its lock
         BlockingQueue<Map<?, ?>> ownerInbox = subscribeToCollaboration(connect(owner));
@@ -354,6 +387,32 @@ class RealTimeChannelIntegrationTest {
         assertEquals("ENTITY_UNLOCKED", message.get("type"));
         assertEquals(Map.of("entityId", table, "userEmail", editor.getEmail(), "reason", "EXPIRED"),
                 message.get("payload"));
+    }
+
+    @Test
+    void testAChangeToATableLockedBySomeoneElseIsRejectedAndItsSenderIsTold() throws Exception {
+        // Given - the editor is editing "users"
+        keepTheStoredDiagram();
+        UUID users = UUID.randomUUID();
+        StompSession ownerSession = connect(owner);
+        BlockingQueue<DiagramDataResponseDTO> diagramInbox = subscribeToDiagram(ownerSession);
+        BlockingQueue<Map<?, ?>> collaborationInbox = subscribeToCollaboration(ownerSession);
+        ownerSession.send("/app/patch", patch("createdNodes", List.of(table(users, "users", 10))));
+        assertEquals(List.of("users"), keys(diagramInbox.poll(5, TimeUnit.SECONDS)));
+        collaborationService.lockEntity(users.toString(), project.getId().toString(), editor.getEmail(), "Grace Editor");
+
+        // When
+        ownerSession.send("/app/patch", patch("updatedNodes", List.of(table(users, "customers", 300))));
+
+        // Then - the table was moved, but not renamed
+        DiagramDataResponseDTO update = diagramInbox.poll(5, TimeUnit.SECONDS);
+        assertEquals(List.of("users"), keys(update));
+        assertEquals(300.0, update.getNodeDataArray().getFirst().getLocation().getX());
+        Map<?, ?> message = collaborationInbox.poll(5, TimeUnit.SECONDS);
+        assertNotNull(message, "The sender should be told about the rejection");
+        assertEquals("PATCH_REJECTED", message.get("type"));
+        assertEquals(Map.of("userEmail", owner.getEmail(), "nodeIds", List.of(users.toString()),
+                "linkIds", List.of(), "reason", "LOCKED"), message.get("payload"));
     }
 
 }

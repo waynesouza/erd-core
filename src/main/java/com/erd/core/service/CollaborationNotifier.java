@@ -7,13 +7,15 @@ import org.slf4j.LoggerFactory;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Component;
 
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Tells the members of a project that an entity was locked or released, and why it was released.
- * Shared by everything that releases locks, so a lock dropped because its owner's session ended, or
- * because it expired, reaches the clients in the same format as one released by hand.
+ * Tells the members of a project that an entity was locked or released, and why it was released, or
+ * that changes to locked entities were rejected. Shared by everything that releases locks, so a lock
+ * dropped because its owner's session ended, or because it expired, reaches the clients in the same
+ * format as one released by hand.
  */
 @Component
 public class CollaborationNotifier {
@@ -61,6 +63,29 @@ public class CollaborationNotifier {
             messagingTemplate.convertAndSend("/topic/collaboration/" + lock.getProjectId(), message);
         } catch (Exception e) {
             logger.error("Error sending unlock notification", e);
+        }
+    }
+
+    // Sent to the whole project, like the other notifications; only the sender of the patch acts on it.
+    public void patchRejected(String projectId, String userEmail, Collection<String> nodeIds, Collection<String> linkIds) {
+        try {
+            Map<String, Object> message = new HashMap<>();
+            message.put("type", "PATCH_REJECTED");
+            Map<String, Object> payload = new HashMap<>();
+            payload.put("userEmail", userEmail);
+            payload.put("nodeIds", nodeIds);
+            payload.put("linkIds", linkIds);
+            payload.put("reason", "LOCKED");
+            message.put("payload", payload);
+            message.put("projectId", projectId);
+            message.put("userEmail", userEmail);
+
+            logger.info("Sending WebSocket notification: type=PATCH_REJECTED, projectId={}, nodes={}, links={}",
+                       projectId, nodeIds.size(), linkIds.size());
+
+            messagingTemplate.convertAndSend("/topic/collaboration/" + projectId, message);
+        } catch (Exception e) {
+            logger.error("Error sending patch rejection", e);
         }
     }
 
